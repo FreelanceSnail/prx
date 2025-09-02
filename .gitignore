@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.dist/
+.build/
+
+# Virtual env
+.venv/
+venv/
+ENV/
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/
+
+# Reports / artifacts
+output.html
+outputs/
+reports/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Logs
+*.log
