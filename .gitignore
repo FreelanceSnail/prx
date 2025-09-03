@@ -16,7 +16,7 @@ ENV/
 .vscode/
 
 # Reports / artifacts
-output.html
+output*.html
 outputs/
 reports/
 
