@@ -27,7 +27,7 @@ class ChartBuilder:
         col1: str,
         col2: str,
         table_rows: int = 20,
-        title: str = "PRX (Paired Ratio eXplorer)",
+        title: str = "PRX 配对比率分析",
     ) -> go.Figure:
         """
         构建主图表，包含比率分析和数据表格
@@ -158,6 +158,7 @@ class ChartBuilder:
             ),
             template="plotly_white",
             hovermode="x unified",
+            font=dict(family="'Noto Sans SC','PingFang SC','Microsoft YaHei','Arial',sans-serif"),
             legend=dict(
                 orientation="h",
                 yanchor="bottom",
@@ -240,7 +241,15 @@ class ChartBuilder:
         """添加数据表格到图表"""
         last_df = df.tail(table_rows).copy()
         display_cols = [date_col, col1, col2, "ratio", "ma", "upper", "lower"]
-        table_header = [str(c) for c in display_cols]
+        # 中文列头
+        header_map = {
+            date_col: "日期",
+            "ratio": "比率",
+            "ma": "移动平均",
+            "upper": "上轨",
+            "lower": "下轨",
+        }
+        table_header = [header_map.get(c, str(c)) for c in display_cols]
         body_cols: List[List[str]] = []
         for c in display_cols:
             if c == date_col:
@@ -397,8 +406,25 @@ class ReportGenerator:
         # 自定义JavaScript
         custom_js = self._get_javascript()
         
-        # 获取Plotly HTML
-        plotly_html = fig.to_html(include_plotlyjs="cdn", div_id="prx-chart", full_html=False)
+        # 获取Plotly HTML（设置中文本地化与工具栏）
+        plotly_html = fig.to_html(
+            include_plotlyjs="cdn",
+            div_id="prx-chart",
+            full_html=False,
+            config={
+                "responsive": True,
+                "displaylogo": False,
+                "locale": "zh-CN",
+                "modeBarButtonsToRemove": [
+                    "autoScale2d",
+                    "resetScale2d",
+                    "pan2d",
+                    "select2d",
+                    "lasso2d",
+                    "toggleSpikelines",
+                ],
+            },
+        )
         
         # 构建分析概览
         analysis_summary = self._build_analysis_summary(analysis_results)
@@ -410,7 +436,7 @@ class ReportGenerator:
         <head>
             <meta charset="UTF-8">
             <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <title>PRX分析报告 - {col1} vs {col2}</title>
+            <title>PRX 分析报告 - {col1} 对 {col2}</title>
             {custom_css}
         </head>
         <body>
@@ -460,7 +486,7 @@ class ReportGenerator:
                         <div class="panel-card">
                             <h3>📊 分析概览</h3>
                             <ul>
-                                <li><strong>标的物:</strong> {col1} vs {col2}</li>
+                                <li><strong>标的物:</strong> {col1} 对 {col2}</li>
                                 <li><strong>策略:</strong> 均值回归交易</li>
                                 <li><strong>窗口:</strong> {window} 周期</li>
                                 <li><strong>布林带K值:</strong> {bb_k}</li>
@@ -565,7 +591,7 @@ class ReportGenerator:
             }
             
             body {
-                font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+                font-family: 'Noto Sans SC','PingFang SC','Microsoft YaHei','Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
                 margin: 0;
                 padding: 20px;
                 background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
@@ -747,6 +773,21 @@ class ReportGenerator:
                 box-shadow: 0 6px 20px rgba(49, 130, 206, 0.6);
             }
             
+            /* 深色模式支持 */
+            .dark body, .dark {
+                background: linear-gradient(135deg, #0b1220 0%, #0f172a 100%);
+            }
+            .dark .report-container { background: #0b1220; color: #e5e7eb; }
+            .dark .report-header { background: linear-gradient(135deg, #0b3b69 0%, #0f2a52 50%, #1b1b3a 100%); }
+            .dark .report-stats { background: linear-gradient(135deg, #0b1220 0%, #0f172a 100%); border-color: #1f2937; }
+            .dark .stat-item { background: #0f172a; box-shadow: 0 4px 6px rgba(0,0,0,0.4); }
+            .dark .stat-label { color: #9ca3af; }
+            .dark .chart-container { background: #0f172a; }
+            .dark .panel-card { background: #0f172a; border-left-color: #60a5fa; }
+            .dark .panel-card h3 { color: #e5e7eb; }
+            .dark .panel-card ul { color: #cbd5e1; }
+            .dark .export-btn { background: linear-gradient(135deg, #60a5fa 0%, #3b82f6 100%); box-shadow: 0 4px 15px rgba(59, 130, 246, 0.4); }
+            
             @media (max-width: 1024px) {
                 .analysis-grid {
                     grid-template-columns: 1fr;
@@ -803,6 +844,25 @@ class ReportGenerator:
                 }
             };
             document.body.appendChild(exportBtn);
+
+            // 主题切换按钮
+            const themeBtn = document.createElement('button');
+            themeBtn.textContent = '🌓 切换主题';
+            themeBtn.className = 'export-btn theme-btn';
+            themeBtn.style.right = '180px';
+            themeBtn.onclick = () => {
+                const isDark = document.documentElement.classList.toggle('dark');
+                try { localStorage.setItem('prx-theme', isDark ? 'dark' : 'light'); } catch (e) {}
+            };
+            document.body.appendChild(themeBtn);
+
+            // 恢复主题
+            try {
+                const savedTheme = localStorage.getItem('prx-theme');
+                if (savedTheme === 'dark') {
+                    document.documentElement.classList.add('dark');
+                }
+            } catch (e) {}
             
             // 添加信号检测功能
             setTimeout(() => {
