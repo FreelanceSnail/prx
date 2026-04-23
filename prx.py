@@ -2,6 +2,10 @@
 # -*- coding: utf-8 -*-
 
 import argparse
+import html
+import json
+import os
+from pathlib import Path
 from typing import Optional, Tuple, List
 
 import pandas as pd
@@ -9,6 +13,16 @@ import numpy as np
 
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
+
+
+def local_plotlyjs_src(output_path: str) -> str:
+    """Return a relative URL from the report file to the vendored Plotly bundle."""
+    asset_path = Path(__file__).resolve().parent / "assets" / "plotly.min.js"
+    if not asset_path.exists():
+        raise FileNotFoundError(f"缺少本地 Plotly 资源文件: {asset_path}")
+
+    output_dir = Path(output_path).resolve().parent
+    return os.path.relpath(asset_path, output_dir).replace(os.sep, "/")
 
 
 def load_data(
@@ -38,6 +52,10 @@ def load_data(
     if col2 is None:
         col2 = columns[2]
 
+    missing_cols = [c for c in (date_col, col1, col2) if c not in df.columns]
+    if missing_cols:
+        raise ValueError(f"CSV 缺少指定列: {', '.join(missing_cols)}")
+
     # 解析日期
     if date_format:
         df[date_col] = pd.to_datetime(df[date_col].astype(str), format=date_format, errors="coerce")
@@ -51,6 +69,10 @@ def load_data(
 
     # 丢弃无效日期
     df = df.dropna(subset=[date_col]).copy()
+    if df[[col1, col2]].isna().any().any():
+        raise ValueError("标的列包含无法解析为数值的内容。")
+    if (df[col2] == 0).any():
+        raise ValueError("标的2列包含 0，无法计算比率。")
     df = df.sort_values(by=date_col)
     df = df.reset_index(drop=True)
 
@@ -73,6 +95,9 @@ def compute_indicators(
     - upper/lower = ma ± k * std
     - 添加额外的技术指标
     """
+    if window <= 0:
+        raise ValueError("window 必须大于 0。")
+
     out = df.copy()
     out["ratio"] = out[col1] / out[col2]
     
@@ -345,12 +370,17 @@ def main():
     parser.add_argument("--col1", dest="col1", default=None, help="标的1列名（默认第2列）")
     parser.add_argument("--col2", dest="col2", default=None, help="标的2列名（默认第3列）")
 
-    parser.add_argument("--date-format", dest="date_format", default="%Y%m%d", help="日期解析格式，默认 %Y%m%d")
+    parser.add_argument("--date-format", dest="date_format", default="%Y%m%d", help="日期解析格式，默认 %%Y%%m%%d")
     parser.add_argument("--window", dest="window", type=int, default=20, help="滚动窗口长度，默认20")
     parser.add_argument("--bb-k", dest="bb_k", type=float, default=2.0, help="布林带倍数k，默认2.0")
     parser.add_argument("--table-rows", dest="table_rows", type=int, default=20, help="表格显示最近N行，默认20")
 
     args = parser.parse_args()
+
+    if args.window <= 0:
+        parser.error("--window 必须大于 0")
+    if args.table_rows <= 0:
+        parser.error("--table-rows 必须大于 0")
 
     df, date_col, col1, col2 = load_data(
         args.input_csv,
@@ -369,6 +399,10 @@ def main():
 
 def export_enhanced_html(fig, output_path, col1, col2, window, bb_k):
     """导出增强的HTML报告，包含自定义样式和功能"""
+    col1_html = html.escape(str(col1))
+    col2_html = html.escape(str(col2))
+    generated_at = pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')
+    plotlyjs_src = local_plotlyjs_src(output_path)
     
     # 获取数据用于统计显示
     chart_data = fig.data
@@ -623,7 +657,7 @@ def export_enhanced_html(fig, output_path, col1, col2, window, bb_k):
         exportBtn.textContent = '📊 导出图表';
         exportBtn.className = 'export-btn';
         exportBtn.onclick = () => {
-            const chart = document.querySelector('.plotly');
+            const chart = document.getElementById('prx-chart');
             if (chart) {
                 Plotly.downloadImage(chart, {
                     format: 'png',
@@ -650,7 +684,7 @@ def export_enhanced_html(fig, output_path, col1, col2, window, bb_k):
     }
     
     function detectSignals() {
-        const chartData = document.querySelector('.plotly')?.data;
+        const chartData = document.getElementById('prx-chart')?.data;
         if (!chartData) return;
         
         const ratioData = chartData[0]?.y;
@@ -707,13 +741,23 @@ def export_enhanced_html(fig, output_path, col1, col2, window, bb_k):
     """
     
     # 创建增强的HTML结构
+    export_data_json = json.dumps(
+        {
+            "report_type": "PRX Analysis",
+            "assets": [str(col1), str(col2)],
+            "window_size": window,
+            "bollinger_k": bb_k,
+            "generated_at": generated_at,
+        },
+        ensure_ascii=False,
+    )
     html_template = f"""
     <!DOCTYPE html>
     <html lang="zh-CN">
     <head>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>PRX分析报告 - {col1} vs {col2}</title>
+        <title>PRX分析报告 - {col1_html} vs {col2_html}</title>
         {custom_css}
     </head>
     <body>
@@ -762,7 +806,7 @@ def export_enhanced_html(fig, output_path, col1, col2, window, bb_k):
                     <div class="panel-card">
                         <h3>📊 分析概览</h3>
                         <ul>
-                            <li><strong>标的物:</strong> {col1} vs {col2}</li>
+                            <li><strong>标的物:</strong> {col1_html} vs {col2_html}</li>
                             <li><strong>策略:</strong> 均值回归交易</li>
                             <li><strong>窗口:</strong> {window} 周期</li>
                             <li><strong>布林带K值:</strong> {bb_k}</li>
@@ -791,7 +835,7 @@ def export_enhanced_html(fig, output_path, col1, col2, window, bb_k):
             </div>
             
             <div class="footer">
-                <p>由PRX(配对比率分析器)生成 | {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')} | 
+                <p>由PRX(配对比率分析器)生成 | {generated_at} | 
                 <a href="#" onclick="window.print()" style="color: #93c5fd;">打印报告</a> | 
                 <a href="#" onclick="exportData()" style="color: #93c5fd;">导出数据</a></p>
             </div>
@@ -801,13 +845,7 @@ def export_enhanced_html(fig, output_path, col1, col2, window, bb_k):
         <script>
         function exportData() {{
             // 简单的数据导出功能
-            const data = {{
-                'report_type': 'PRX Analysis',
-                'assets': ['{col1}', '{col2}'],
-                'window_size': {window},
-                'bollinger_k': {bb_k},
-                'generated_at': '{pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')}'
-            }};
+            const data = {export_data_json};
             
             const blob = new Blob([JSON.stringify(data, null, 2)], {{type: 'application/json'}});
             const url = URL.createObjectURL(blob);
@@ -823,7 +861,7 @@ def export_enhanced_html(fig, output_path, col1, col2, window, bb_k):
     """
     
     # 获取Plotly HTML
-    plotly_html = fig.to_html(include_plotlyjs="cdn", div_id="prx-chart", full_html=False)
+    plotly_html = fig.to_html(include_plotlyjs=plotlyjs_src, div_id="prx-chart", full_html=False)
     
     # 替换占位符
     final_html = html_template.replace('<!-- Plotly chart will be inserted here -->', plotly_html)

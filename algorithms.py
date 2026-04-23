@@ -8,7 +8,7 @@
 
 import pandas as pd
 import numpy as np
-from typing import Dict, Any, Optional
+from typing import Dict, Any
 
 
 class TechnicalIndicators:
@@ -40,6 +40,9 @@ class TechnicalIndicators:
         Returns:
             pd.DataFrame: 包含所有技术指标的DataFrame
         """
+        if window <= 0:
+            raise ValueError("window 必须大于 0。")
+
         out = df.copy()
         
         # 基础比率计算

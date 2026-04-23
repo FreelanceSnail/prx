@@ -182,7 +182,7 @@ def main():
     parser.add_argument("--col2", dest="col2", default=None, help="标的2列名（默认第3列）")
     
     # 可选参数 - 算法配置
-    parser.add_argument("--date-format", dest="date_format", default="%Y%m%d", help="日期解析格式，默认 %Y%m%d")
+    parser.add_argument("--date-format", dest="date_format", default="%Y%m%d", help="日期解析格式，默认 %%Y%%m%%d")
     parser.add_argument("--window", dest="window", type=int, default=20, help="滚动窗口长度，默认20")
     parser.add_argument("--bb-k", dest="bb_k", type=float, default=2.0, help="布林带倍数k，默认2.0")
     parser.add_argument("--table-rows", dest="table_rows", type=int, default=20, help="表格显示最近N行，默认20")
@@ -192,6 +192,13 @@ def main():
     parser.add_argument("--quiet", "-q", action="store_true", help="静默模式，只显示错误信息")
     
     args = parser.parse_args()
+
+    if args.window <= 0:
+        print("❌ 错误: --window 必须大于 0")
+        sys.exit(1)
+    if args.table_rows <= 0:
+        print("❌ 错误: --table-rows 必须大于 0")
+        sys.exit(1)
     
     # 检查输入文件是否存在
     if not Path(args.input_csv).exists():

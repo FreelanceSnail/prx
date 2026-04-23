@@ -65,3 +65,5 @@ date, 中证500, 中证1000
 - 交互式比值曲线图
 - 数据表格
 - 技术指标（移动均线、布林线等）
+
+报告使用项目内置的 `assets/plotly.min.js`，生成后的 HTML 会引用本地 Plotly 文件，不依赖 Plotly CDN。

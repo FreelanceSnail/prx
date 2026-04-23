@@ -6,6 +6,10 @@
 负责图表生成和HTML报告输出
 """
 
+import html
+import json
+import os
+from pathlib import Path
 import pandas as pd
 import numpy as np
 import plotly.graph_objects as go
@@ -364,10 +368,11 @@ class ReportGenerator:
         
         # 获取当前交易信号
         current_signal = self._get_current_signal(analysis_results)
+        plotlyjs_src = self._local_plotlyjs_src(output_path)
         
         html_content = self._build_html_template(
             fig, col1, col2, window, bb_k, current_ratio, max_ratio, min_ratio, 
-            change_ratio, current_signal, analysis_results
+            change_ratio, current_signal, analysis_results, plotlyjs_src
         )
         
         # 写入文件
@@ -396,9 +401,13 @@ class ReportGenerator:
         min_ratio: float,
         change_ratio: float,
         current_signal: str,
-        analysis_results: Optional[Dict[str, Any]]
+        analysis_results: Optional[Dict[str, Any]],
+        plotlyjs_src: str = "assets/plotly.min.js"
     ) -> str:
         """构建HTML模板"""
+        col1_html = html.escape(str(col1))
+        col2_html = html.escape(str(col2))
+        generated_at = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
         
         # 自定义CSS样式
         custom_css = self._get_css_styles()
@@ -408,7 +417,7 @@ class ReportGenerator:
         
         # 获取Plotly HTML（设置中文本地化与工具栏）
         plotly_html = fig.to_html(
-            include_plotlyjs="cdn",
+            include_plotlyjs=plotlyjs_src,
             div_id="prx-chart",
             full_html=False,
             config={
@@ -428,6 +437,20 @@ class ReportGenerator:
         
         # 构建分析概览
         analysis_summary = self._build_analysis_summary(analysis_results)
+        export_data_json = json.dumps(
+            {
+                "report_type": "PRX Analysis",
+                "assets": [str(col1), str(col2)],
+                "window_size": window,
+                "bollinger_k": bb_k,
+                "generated_at": generated_at,
+                "current_ratio": round(float(current_ratio), 4),
+                "max_ratio": round(float(max_ratio), 4),
+                "min_ratio": round(float(min_ratio), 4),
+                "change_ratio": round(float(change_ratio), 2),
+            },
+            ensure_ascii=False,
+        )
         
         # 创建HTML模板
         html_template = f"""
@@ -436,7 +459,7 @@ class ReportGenerator:
         <head>
             <meta charset="UTF-8">
             <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <title>PRX 分析报告 - {col1} 对 {col2}</title>
+            <title>PRX 分析报告 - {col1_html} 对 {col2_html}</title>
             {custom_css}
         </head>
         <body>
@@ -486,7 +509,7 @@ class ReportGenerator:
                         <div class="panel-card">
                             <h3>📊 分析概览</h3>
                             <ul>
-                                <li><strong>标的物:</strong> {col1} 对 {col2}</li>
+                                <li><strong>标的物:</strong> {col1_html} 对 {col2_html}</li>
                                 <li><strong>策略:</strong> 均值回归交易</li>
                                 <li><strong>窗口:</strong> {window} 周期</li>
                                 <li><strong>布林带K值:</strong> {bb_k}</li>
@@ -516,7 +539,7 @@ class ReportGenerator:
                 </div>
                 
                 <div class="footer">
-                    <p>由PRX(配对比率分析器)生成 | {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} | 
+                    <p>由PRX(配对比率分析器)生成 | {generated_at} | 
                     <a href="#" onclick="window.print()" style="color: #93c5fd;">打印报告</a> | 
                     <a href="#" onclick="exportData()" style="color: #93c5fd;">导出数据</a></p>
                 </div>
@@ -525,17 +548,7 @@ class ReportGenerator:
             {custom_js}
             <script>
             function exportData() {{
-                const data = {{
-                    'report_type': 'PRX Analysis',
-                    'assets': ['{col1}', '{col2}'],
-                    'window_size': {window},
-                    'bollinger_k': {bb_k},
-                    'generated_at': '{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}',
-                    'current_ratio': {current_ratio:.4f},
-                    'max_ratio': {max_ratio:.4f},
-                    'min_ratio': {min_ratio:.4f},
-                    'change_ratio': {change_ratio:.2f}
-                }};
+                const data = {export_data_json};
                 
                 const blob = new Blob([JSON.stringify(data, null, 2)], {{type: 'application/json'}});
                 const url = URL.createObjectURL(blob);
@@ -551,6 +564,15 @@ class ReportGenerator:
         """
         
         return html_template
+
+    def _local_plotlyjs_src(self, output_path: str) -> str:
+        """Return a relative URL from the report file to the vendored Plotly bundle."""
+        asset_path = Path(__file__).resolve().parent / "assets" / "plotly.min.js"
+        if not asset_path.exists():
+            raise FileNotFoundError(f"缺少本地 Plotly 资源文件: {asset_path}")
+
+        output_dir = Path(output_path).resolve().parent
+        return os.path.relpath(asset_path, output_dir).replace(os.sep, "/")
     
     def _get_signal_text(self, signal: str) -> str:
         """获取信号文本"""
@@ -833,7 +855,7 @@ class ReportGenerator:
             exportBtn.textContent = '📊 导出图表';
             exportBtn.className = 'export-btn';
             exportBtn.onclick = () => {
-                const chart = document.querySelector('.plotly');
+                const chart = document.getElementById('prx-chart');
                 if (chart) {
                     Plotly.downloadImage(chart, {
                         format: 'png',
@@ -879,7 +901,7 @@ class ReportGenerator:
         }
         
         function detectSignals() {
-            const chartData = document.querySelector('.plotly')?.data;
+            const chartData = document.getElementById('prx-chart')?.data;
             if (!chartData) return;
             
             const ratioData = chartData[0]?.y;

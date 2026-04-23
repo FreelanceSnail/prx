@@ -53,6 +53,10 @@ class DataLoader:
         if col2 is None:
             col2 = columns[2]
 
+        missing_cols = [c for c in (date_col, col1, col2) if c not in df.columns]
+        if missing_cols:
+            raise ValueError(f"CSV 缺少指定列: {', '.join(missing_cols)}")
+
         # 解析日期
         if date_format:
             df[date_col] = pd.to_datetime(df[date_col].astype(str), format=date_format, errors="coerce")
@@ -89,6 +93,9 @@ class DataLoader:
             
         required_cols = [date_col, col1, col2]
         if not all(col in df.columns for col in required_cols):
+            return False
+
+        if df[required_cols].isna().any().any():
             return False
             
         # 检查是否有足够的数据点
